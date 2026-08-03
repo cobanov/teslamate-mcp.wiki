@@ -91,6 +91,10 @@ Safer options, roughly in order:
 2. **Reverse proxy with an identity layer** in front — Cloudflare Access, an OAuth proxy, or mTLS.
 3. **Public with only a bearer token** — workable, but the token is then the single thing between the internet and your location history. Use a long random one from `teslamate-mcp gen-token`, and rotate it if it ever lands in a config file you shared.
 
+## Database role
+
+Point `DATABASE_URL` at a dedicated read-only role, not at TeslaMate's own `teslamate` user — TeslaMate's Compose makes that one a **superuser**, and a superuser connection turns `run_sql` into an arbitrary file-read primitive inside the database container even though every write is still blocked. [Configuration](Configuration) has the `CREATE ROLE` snippet; [SECURITY.md](https://github.com/cobanov/teslamate-mcp/blob/main/SECURITY.md) explains the reasoning.
+
 ## Health checks
 
 `GET /health` performs a real database round-trip and returns `503` when the database is unreachable, so orchestrators see a container that cannot serve as unhealthy. The image's built-in `HEALTHCHECK` already uses it.

@@ -14,6 +14,7 @@ The README covers installation and a quick tour. Everything else lives here.
 | **[Writing Queries](Writing-Queries)** | Add your own query with a `.sql` + `.toml` pair |
 | **[Write Tools](Write-Tools)** | The opt-in charging-cost write path and its database grant |
 | **[Development](Development)** | Local setup, tests, linting, and how the pieces fit together |
+| [Unraid Deployment](Unraid-Deployment) | Community-contributed Unraid + Cloudflare Access walkthrough |
 
 ## Quick orientation
 
