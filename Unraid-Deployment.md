@@ -1,4 +1,4 @@
-> **Community-contributed, not maintained by the project.** This guide was written by [@batubozkan](https://github.com/batubozkan) for an Unraid + Cloudflare Access setup and is preserved here as-is. It may drift from current releases. The Unraid Community Applications template lives in the repository at `deploy/unraid/teslamate-mcp.xml`.
+> **Community-contributed, not maintained by the project.** This guide was written by [@batubozkan](https://github.com/batubozkan) for an Unraid + Cloudflare Access setup. It mirrors `deploy/unraid/UNRAID_CLOUDFLARE_DEPLOYMENT.md` in the repository, updated for 0.13.5, and may drift from later releases. The Unraid Community Applications template lives in the repository at `deploy/unraid/teslamate-mcp.xml`.
 
 # Deploying teslamate-mcp on Unraid behind a Cloudflare MCP Server Portal
 
@@ -91,15 +91,11 @@ Option B — manual (**Docker → Add Container**):
 | Repository | `ghcr.io/cobanov/teslamate-mcp:latest` (this repo's release image, v0.4.0+) |
 | Network type | `bridge` |
 | Port | host `8888` → container `8888` (TCP) |
-| Env `DATABASE_URL` | `postgresql://teslamate_ro:<pw>@192.168.1.100:5432/teslamate` (or the main `teslamate` user) |
+| Env `DATABASE_URL` | `postgresql://teslamate_ro:<pw>@192.168.1.100:5432/teslamate` (not the main `teslamate` user, which is a superuser; see [SECURITY.md](https://github.com/cobanov/teslamate-mcp/blob/main/SECURITY.md)) |
 | Env `AUTH_TOKEN` | `<AUTH_TOKEN>` from step 1.1 |
 | Env `REPORT_TIMEZONE` | `Europe/Istanbul` (IANA name; daily/monthly buckets follow local midnight) |
 | Env `LOG_LEVEL` | `INFO` |
 
-> **Private image:** `ghcr.io/cobanov/teslamate-mcp` is a private GHCR package. Before the
-> first pull, run `docker login ghcr.io -u <your-github-username>` on the Unraid terminal with a GitHub
-> PAT (classic, `read:packages` scope) — or make the package public in its GitHub settings.
-> Releases are published by pushing a `v*` tag (`git tag v0.x.y && git push origin v0.x.y`).
 
 > The image's default command already runs the HTTP transport
 > (`teslamate-mcp http --host 0.0.0.0 --port 8888 --json-response --stateless`, as of 0.6.0),
@@ -122,16 +118,16 @@ Option B — manual (**Docker → Add Container**):
 
 ```bash
 curl http://192.168.1.100:8888/health
-# → {"status":"ok","version":"0.6.0"}   (or newer)
+# → {"status":"ok","version":"0.13.5","database":"ok"}   (or newer)
 
 curl -i http://192.168.1.100:8888/mcp
 # → HTTP 401 (bearer auth active)
 ```
 
-> **Important:** `/health` and the 401 check do **not** touch the database. A *missing*
-> `DATABASE_URL` fails at startup, but a *wrong* one (bad host/password) only surfaces on
-> the **first real MCP request** — the session hangs (SSE pings only), times out, and all
-> subsequent requests return `500` until the container is restarted. Never use `localhost`
+> **Important:** the 401 check does **not** touch the database, but `/health` does (0.10.0+):
+> it runs a `SELECT 1` and returns `503` with `"status":"degraded"` and a `detail` field when
+> the database is unreachable. A *missing* `DATABASE_URL` fails at startup; a *wrong* one
+> (bad host/password) shows up there and as an error on each tool call. Never use `localhost`
 > as the DB host: inside the container it points at the container itself, not the Unraid
 > host. Use `192.168.1.100`. Test connectivity from inside the container with:
 > `docker exec teslamate-mcp python -c "import os,psycopg; psycopg.connect(os.environ['DATABASE_URL'], connect_timeout=5); print('DB OK')"`
@@ -205,16 +201,17 @@ curl -s -X POST https://teslamate-mcp.your-domain.com/mcp \
 
 teslamate-mcp does not implement OAuth/dynamic client registration, so **Custom Headers**
 is the correct (and documented) auth method for it. Save — Cloudflare connects, syncs
-capabilities, and the server status becomes **Ready** (27 tools with writes enabled as of
-0.7.0 — incl. the `show_charging_curve` MCP Apps chart — 7 prompts, 3 resources).
+capabilities, and the server status becomes **Ready** (57 tools as of 0.13.5, 58 with writes
+enabled; 11 prompts, 12 with writes).
 After deploying a new server version with added/changed tools, force **⋯ → Sync capabilities**
 on the MCP server entry (auto-resync is ~2h).
 
-> **MCP Apps note (0.7.0+)**: `show_charging_curve` carries a `ui://` chart the client can
-> render in-conversation (extension `io.modelcontextprotocol/ui`). Whether the interactive
-> chart appears depends on the client and on the portal passing the extension through; on
-> clients without Apps support the tool degrades to plain data rows, identical to
-> `get_charging_curve`.
+> **MCP Apps charts do not render through the portal.** The portal namespaces every
+> resource URI (`ui://teslamate/drive-route.html` is only readable as
+> `teslamate-mcp_ui://teslamate/drive-route.html`) and leaves the `ui://` resources out of
+> `resources/list`, so the host cannot load the chart a `show_*` tool points at and falls
+> back to the plain data rows. Cloudflare has not shipped MCP Apps support for portals
+> (checked 2026-09-30). For charts, use the direct connection in **Phase 3b**.
 
 ### 3.2 Create the portal
 
@@ -253,6 +250,53 @@ The portal endpoint is now: **`https://mcp.your-domain.com/mcp`**
 
 > Capabilities re-sync automatically ~every 2 hours; after adding new queries to the
 > server, use **⋯ → Sync capabilities** to refresh immediately.
+
+---
+
+## Phase 3b: Direct connection (for interactive charts)
+
+Optional, and it can run alongside the portal. Claude signs in through a Cloudflare Access
+application on a second tunnel hostname and talks to the container directly, so `ui://`
+URIs arrive unchanged and the `show_*` charts render. Requires **0.11.0+**.
+
+```
+claude.ai ──OAuth (Access Managed OAuth)──► https://teslamate-direct.your-domain.com/mcp
+        Access adds a signed Cf-Access-Jwt-Assertion header ──► tunnel ──► container
+        (the container verifies it: CF_ACCESS_TEAM_DOMAIN + CF_ACCESS_AUD)
+```
+
+1. **Second public hostname**: Networks → Tunnels → `unraid` → Public hostnames → Add.
+   Subdomain `teslamate-direct`, domain `your-domain.com`, type `HTTP`, URL
+   `192.168.1.100:8888` (the same service as `teslamate-mcp`, which the portal keeps using).
+2. **Access application**: Zero Trust → Access controls → Applications → Add →
+   **Self-hosted**. Domain `teslamate-direct.your-domain.com`, policy Allow → Emails →
+   `you@example.com`. After saving, copy the **Application Audience (AUD) tag** from the
+   application's overview.
+3. **Managed OAuth**: edit the application → **Advanced settings → Managed OAuth** on, with
+   the same redirect URIs and localhost/loopback settings as Phase 3.3.
+4. **Check the OAuth challenge.** claude.ai needs the `WWW-Authenticate` header to start
+   the login:
+   ```bash
+   curl -si -X POST https://teslamate-direct.your-domain.com/mcp | grep -i www-authenticate
+   # → Bearer realm="OAuth", … resource_metadata="https://teslamate-direct…/.well-known/…"
+   ```
+   The `team_domain` in the `resource_metadata` document is the value for step 5.
+5. **Container env**: add these, then Apply.
+
+   | Variable | Value |
+   |---|---|
+   | `CF_ACCESS_TEAM_DOMAIN` | `<team>.cloudflareaccess.com` |
+   | `CF_ACCESS_AUD` | the AUD tag from step 2 |
+
+   Keep `AUTH_TOKEN` set; the portal path still uses it. The container log should show
+   `Cloudflare Access authentication enabled`.
+6. **Connect**: claude.ai → Settings → Connectors → Add custom connector →
+   `https://teslamate-direct.your-domain.com/mcp` → Connect → Access login. Then disconnect
+   the portal connector so Claude doesn't pick the chart-less copy of each tool. Try
+   *"Show me the route of my last drive."*
+
+A request to `/mcp` needs either the static token or an assertion signed by your Access
+team for this application's audience; anything else gets `401`.
 
 ---
 
@@ -311,7 +355,7 @@ Two distinct failures, in the order you're likely to meet them:
 - [ ] `curl https://teslamate-mcp.your-domain.com/health` → 200 (tunnel)
 - [ ] `curl https://teslamate-mcp.your-domain.com/mcp` without token → **401**
 - [ ] MCP initialize with bearer token → success (Phase 2.4)
-- [ ] Portal dashboard: server **Ready**, 25 tools synced (26 with `ENABLE_CHARGING_WRITES=true`, 0.5.0+)
+- [ ] Portal dashboard: server **Ready**, 57 tools synced (58 with `ENABLE_CHARGING_WRITES=true`, as of 0.13.5)
 - [ ] Client connected via portal URL; `get_basic_car_information` returns your car
 - [ ] Negative: `run_sql` with `DELETE FROM cars` → rejected (validator + READ ONLY txn)
 
@@ -331,7 +375,7 @@ them to sessions (`search_charging_sessions`) and set each cost (`set_charging_c
 2. **Enable the flag** — teslamate-mcp container → add env `ENABLE_CHARGING_WRITES=true` →
    Apply.
 3. **Re-sync the portal** — AI controls → MCP servers → teslamate-mcp → ⋯ → Sync
-   capabilities → 26 tools.
+   capabilities → 58 tools.
 4. claude.ai will ask for approval on each write call (or choose "always allow" for the
    connector). The portal's per-tool toggle can hide `set_charging_cost` again at any time
    without touching the server.
@@ -356,6 +400,8 @@ Receipt workflow: use the `backfill_costs_from_receipts` prompt, or just tell Cl
 | Portal server stuck "Sync Required" | Re-save the custom header credentials; **⋯ → Sync capabilities** |
 | Sync fails `HTTP 403` / `Error POSTing to endpoint: error code: 1003` | Trailing-slash mismatch: the portal's saved hostname ends in `/mcp/` (SDK v1's canonical form, and the hostname field is immutable) while SDK v2 serves `/mcp` and 307-redirects `/mcp/`; uvicorn's redirect behind the tunnel has a malformed `Location`, which Cloudflare rejects as 1003. Fixed in **0.6.1** — the server normalizes `/mcp/` to `/mcp`, so both forms answer directly. Upgrade the container, then **Sync capabilities** |
 | claude.ai "Authorization failed" at Connect | Known Managed-OAuth/connector issue — see Phase 4 fallbacks |
+| `show_*` tools return rows but no chart | Connected through the portal, which rewrites `ui://` URIs; use the direct connection (Phase 3b) |
+| Direct hostname: `401 Authorization required` after a successful Access login | `CF_ACCESS_TEAM_DOMAIN` / `CF_ACCESS_AUD` not set on the container, or the AUD tag belongs to another application; the container log shows `Rejected Cloudflare Access assertion: …` for a wrong AUD |
 | Tools list stale after adding a query | Portal syncs ~2h; force with **Sync capabilities** |
 
 ## Security notes

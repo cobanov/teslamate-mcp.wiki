@@ -15,6 +15,8 @@ docker compose up -d
 
 The MCP endpoint is `http://localhost:8888/mcp` and the health probe is `http://localhost:8888/health`.
 
+The bundled `docker-compose.yml` passes only `DATABASE_URL`, `AUTH_TOKEN`, `REPORT_TIMEZONE`, `ENABLE_CHARGING_WRITES`, and `LOG_LEVEL` into the container. To use any other setting, such as `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, or `MAP_TILES`, add it to the `environment:` block.
+
 ## Prebuilt images
 
 Multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR on every tagged release:
@@ -27,7 +29,7 @@ docker run -d --name teslamate-mcp \
   ghcr.io/cobanov/teslamate-mcp:latest
 ```
 
-Pin a version (`:0.10.0`, `:0.10`) rather than `:latest` for anything you depend on.
+Pin a version (`:0.13.5`, `:0.13`) rather than `:latest` for anything you depend on.
 
 ## Running next to TeslaMate
 
@@ -91,6 +93,15 @@ Safer options, roughly in order:
 2. **Reverse proxy with an identity layer** in front — Cloudflare Access, an OAuth proxy, or mTLS.
 3. **Public with only a bearer token** — workable, but the token is then the single thing between the internet and your location history. Use a long random one from `teslamate-mcp gen-token`, and rotate it if it ever lands in a config file you shared.
 
+## claude.ai and Cloudflare Access
+
+claude.ai and Claude Desktop custom connectors sign in with OAuth and cannot send a static bearer token. With Cloudflare in front of the server there are two ways in:
+
+1. **Cloudflare MCP Server Portal.** The portal handles OAuth for the client and sends `AUTH_TOKEN` upstream as a custom header. It rewrites `ui://` resource URIs, so the `show_*` charts do not render through it; the tools return plain rows instead.
+2. **Cloudflare Access application, directly (0.11.0+).** Put a self-hosted Access application with Managed OAuth in front of the server's hostname, and set `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` on the server. Access adds a signed `Cf-Access-Jwt-Assertion` header to each request it lets through, and the server verifies it. The client reaches the server itself, so the charts render.
+
+`AUTH_TOKEN` keeps working alongside Access, so both paths can run at once. A request to `/mcp` needs either the bearer token or a valid Access assertion; anything else gets `401`. [Unraid Deployment](Unraid-Deployment) walks through both with the dashboard fields (the direct path is Phase 3b), and [Configuration](Configuration) covers the two settings.
+
 ## Database role
 
 Point `DATABASE_URL` at a dedicated read-only role, not at TeslaMate's own `teslamate` user — TeslaMate's Compose makes that one a **superuser**, and a superuser connection turns `run_sql` into an arbitrary file-read primitive inside the database container even though every write is still blocked. [Configuration](Configuration) has the `CREATE ROLE` snippet; [SECURITY.md](https://github.com/cobanov/teslamate-mcp/blob/main/SECURITY.md) explains the reasoning.
@@ -101,7 +112,7 @@ Point `DATABASE_URL` at a dedicated read-only role, not at TeslaMate's own `tesl
 
 ```bash
 curl -s http://localhost:8888/health
-# {"status":"ok","version":"0.10.0","database":"ok"}
+# {"status":"ok","version":"0.13.5","database":"ok"}
 ```
 
 ## Troubleshooting
@@ -111,3 +122,7 @@ curl -s http://localhost:8888/health
 **A tool call hangs** — every query is bounded by `STATEMENT_TIMEOUT_MS` (30s by default). If you are hitting it on a large database, the query is the problem; open an issue with the tool name.
 
 **`401 Unauthorized`** — the client is not sending `Authorization: Bearer …`, or `AUTH_TOKEN` differs between server and client. `/health` is exempt from auth, so a working `/health` and a failing `/mcp` points here.
+
+**`401` after a successful Cloudflare Access login**: `CF_ACCESS_TEAM_DOMAIN` or `CF_ACCESS_AUD` is not set on the server, or the AUD tag belongs to another Access application. The server log shows `Rejected Cloudflare Access assertion: …` when the assertion fails verification.
+
+**`show_*` tools return rows but no chart**: the client is connected through the Cloudflare MCP Server Portal, which rewrites `ui://` URIs. Use the direct Access connection above. Clients without MCP Apps support always get plain rows.

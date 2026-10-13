@@ -93,3 +93,5 @@ Prefer the `(%(param)s::type IS NULL OR …)` idiom over a mandatory `WHERE`. It
 ## Testing
 
 `tests/test_tools_e2e.py` runs every bundled query against a seeded TeslaMate-shaped PostgreSQL, so a new query is covered the moment you add it. Run the suite with `uv run pytest` — see [Development](Development).
+
+If you are adding the query to the repository itself, also list the new tool in `README.md`: `tests/test_docs.py` fails when a registered tool or prompt is missing from the README, or when the README's counts no longer match the server.

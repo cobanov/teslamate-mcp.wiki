@@ -8,9 +8,9 @@ The README covers installation and a quick tour. Everything else lives here.
 
 | Page | What's in it |
 |---|---|
-| **[Tool Reference](Tool-Reference)** | All 35 tools, their parameters, and what each one returns |
+| **[Tool Reference](Tool-Reference)** | All 57 tools, their parameters, and what each one returns, plus the 11 prompts |
 | **[Configuration](Configuration)** | Every environment variable, with defaults and guidance |
-| **[Deployment](Deployment)** | Docker, GHCR images, reverse proxies, and remote access |
+| **[Deployment](Deployment)** | Docker, GHCR images, reverse proxies, Cloudflare Access, and remote access |
 | **[Writing Queries](Writing-Queries)** | Add your own query with a `.sql` + `.toml` pair |
 | **[Write Tools](Write-Tools)** | The opt-in charging-cost write path and its database grant |
 | **[Development](Development)** | Local setup, tests, linting, and how the pieces fit together |

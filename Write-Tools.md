@@ -8,7 +8,7 @@ Setting `ENABLE_CHARGING_WRITES=true` registers:
 
 **`set_charging_cost(charging_process_id, cost)`** — sets the total cost of one charging session. This is the same field TeslaMate's own UI lets you edit. Find the session id with `search_charging_sessions` first.
 
-It also registers a `backfill_costs_from_receipts` prompt that walks through matching receipts to sessions.
+It also registers a `backfill_costs_from_receipts` prompt that walks through matching receipts to sessions. For sessions still without a cost, it offers estimates from `get_charging_cost_estimates` and writes only the ones the user approves.
 
 ## The real boundary is the database grant
 

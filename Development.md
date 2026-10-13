@@ -26,6 +26,12 @@ If you use a non-standard Docker socket (OrbStack, Colima, rootless Docker), poi
 DOCKER_HOST=unix://$HOME/.orbstack/run/docker.sock uv run pytest
 ```
 
+Without Docker, point the integration tests at an existing PostgreSQL instead (0.13.0+). The seed drops and recreates its tables, so use a scratch database, never TeslaMate's own:
+
+```bash
+TESLAMATE_TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/scratch uv run pytest
+```
+
 Integration tests seed a miniature TeslaMate-shaped schema and run **every bundled query** against it, so a query that references a column that does not exist fails in CI rather than in someone's conversation.
 
 ## Layout
@@ -37,8 +43,9 @@ src/teslamate_mcp/
 ├── config.py         # pydantic-settings; every env var lives here
 ├── db.py             # pool construction and the three execution paths
 ├── schema.py         # information_schema introspection, cached at startup
-├── auth.py           # bearer middleware (timing-safe, /health exempt)
-├── prompts.py        # the six workflow prompts
+├── auth.py           # bearer token (timing-safe) and Cloudflare Access checks, /health exempt
+├── prompts.py        # the eleven workflow prompts
+├── instructions.py   # MCP server instructions: units, time zones, which tool answers what
 ├── resources.py      # teslamate:// catalog resources
 ├── telemetry.py      # optional OpenTelemetry wiring
 ├── apps/             # self-contained HTML for the MCP Apps charts
@@ -58,7 +65,7 @@ Knowing which one you are on matters:
 | Function | Used by | Guards |
 |---|---|---|
 | `fetch_all` | Predefined queries, schema introspection | Connection-level `STATEMENT_TIMEOUT_MS` |
-| `fetch_readonly` | `run_sql` | `READ ONLY` transaction, forced rollback, `QUERY_TIMEOUT_MS`, `lock_timeout` |
+| `fetch_readonly` | `run_sql` | `READ ONLY` transaction, forced rollback, `QUERY_TIMEOUT_MS`, `lock_timeout`, server-side cursor capped at `CUSTOM_SQL_ROW_LIMIT` rows |
 | `execute_write` | `set_charging_cost` only | Commits. Gated by config; the column grant is the real boundary |
 
 Never route user-supplied SQL through `fetch_all` or `execute_write`.
