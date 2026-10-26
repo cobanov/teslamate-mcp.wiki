@@ -8,7 +8,7 @@ The README covers installation and a quick tour. Everything else lives here.
 
 | Page | What's in it |
 |---|---|
-| **[Tool Reference](Tool-Reference)** | All 57 tools, their parameters, and what each one returns, plus the 11 prompts |
+| **[Tool Reference](Tool-Reference)** | All 77 tools, their parameters, and what each one returns, plus the 12 prompts |
 | **[Configuration](Configuration)** | Every environment variable, with defaults and guidance |
 | **[Deployment](Deployment)** | Docker, GHCR images, reverse proxies, Cloudflare Access, and remote access |
 | **[Writing Queries](Writing-Queries)** | Add your own query with a `.sql` + `.toml` pair |

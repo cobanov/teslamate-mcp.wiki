@@ -16,7 +16,7 @@ All settings are read from environment variables. A `.env` file in the working d
 | `QUERY_TIMEOUT_MS` | `5000` | Tighter `statement_timeout` applied to `run_sql` specifically |
 | `CUSTOM_SQL_ROW_LIMIT` | `1000` | Most rows `run_sql` returns, whatever `LIMIT` the query has |
 | `REPORT_TIMEZONE` | `UTC` | IANA timezone for daily/weekly/monthly report buckets |
-| `MAP_TILES` | `true` | Basemap (Esri gray canvas tiles) under the route, trip, and places maps. `false` keeps the maps offline |
+| `MAP_TILES` | `true` | Interactive basemap under the route, trip, places, and roads maps (CARTO tiles; Esri as fallback). `false` keeps the maps offline |
 | `ENABLE_CHARGING_WRITES` | `false` | Registers `set_charging_cost` — see [Write Tools](Write-Tools) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | _empty_ | Enables OpenTelemetry export when set |
 | `LOG_LEVEL` | `INFO` | Standard Python log level |
@@ -63,14 +63,14 @@ Reports that bucket by day, week, or month use this to decide where midnight fal
 
 ### `MAP_TILES`
 
-The route, trip, and places maps draw a low-detail basemap: Esri's gray canvas tiles from `server.arcgisonline.com`, light or dark to match the client. The viewer's browser fetches the tiles, which tells Esri the rough area being viewed. Set `MAP_TILES=false` to keep the maps fully offline; they still draw, without the basemap. The setting is part of each view's URI fingerprint, so toggling it never reuses a host's cached copy.
+The route, trip, places, and roads maps draw with MapLibre GL over CARTO's vector basemap (Positron or Dark Matter, matching the client). Where the client cannot run the interactive map (no WebGL, or blob workers blocked) or the basemap does not load, they fall back to a static map over Esri's gray canvas tiles from `server.arcgisonline.com`. The viewer's browser fetches the tiles, which reveals its IP address and the rough area being viewed to CARTO (or Esri). MapLibre itself is served by this server, not a CDN. Set `MAP_TILES=false` to keep the maps fully offline: the map library is not sent, and the maps still draw, without the basemap. The setting is part of each view's URI fingerprint, so toggling it never reuses a host's cached copy.
 
 ## Health endpoint
 
 `GET /health` returns `200` with:
 
 ```json
-{"status": "ok", "version": "0.13.5", "database": "ok"}
+{"status": "ok", "version": "0.17.0", "database": "ok"}
 ```
 
 It runs a real `SELECT 1` against the pool. If the database is unreachable it returns `503` with `"status": "degraded"` and a `detail` field, which is what the Docker `HEALTHCHECK` keys off — a container that cannot reach PostgreSQL is reported unhealthy rather than looking fine while failing every call.

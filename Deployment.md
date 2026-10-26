@@ -29,7 +29,7 @@ docker run -d --name teslamate-mcp \
   ghcr.io/cobanov/teslamate-mcp:latest
 ```
 
-Pin a version (`:0.13.5`, `:0.13`) rather than `:latest` for anything you depend on.
+Pin a version (`:0.17.0`, `:0.17`) rather than `:latest` for anything you depend on.
 
 ## Running next to TeslaMate
 
@@ -112,7 +112,7 @@ Point `DATABASE_URL` at a dedicated read-only role, not at TeslaMate's own `tesl
 
 ```bash
 curl -s http://localhost:8888/health
-# {"status":"ok","version":"0.13.5","database":"ok"}
+# {"status":"ok","version":"0.17.0","database":"ok"}
 ```
 
 ## Troubleshooting
